@@ -46,8 +46,8 @@ PARAMS = {
     # general
     "horizon_years":              P(HORIZON, "years", "model decision"),
     "discount_rate_r":            P(0.04, "1/yr", "common estimate"),
-    "demand_growth_g":            P(0.02, "1/yr", "campus plan"),
-    "grid_max_G_max_kW":          P(22000.0, "kW", 'assumed'),
+    "demand_growth_g":            P(0.02, "1/yr", "campus plan"), 
+    "grid_max_G_max_kW":          P(22000.0, "kW", 'assumed'), 
 
     # PV
     "pv_existing_x0_kW":          P(60, "kW", 'doc'),
@@ -84,13 +84,13 @@ PARAMS = {
                                       "K":2904, 
                                       "M": 2904,
                                       "W": 2904}, "$/kW", "Calculations"), # Installation costs
-    "pv_cost_annual_change":      P(0, "1/yr", "ignored" ),
+    "pv_cost_annual_change":      P(0.0, "1/yr", "Sensitivity Analysis" ), 
     "pv_om_per_kW_yr":            P(21, "$/kW/yr", "website"),
     "pv_life_years":              P(25, "years", 'researched'), # used for salvage
 
     # battery module
     "battery_energy_e_kWh":       P(514, "kWh/module", 'researched'),
-    "battery_power_p_kW":         P(125, "kW/module", 'researched'),
+    "battery_power_p_kW":         P(125, "kW/module", 'researched'), 
     "battery_max_modules_N_max":  P(78, "modules", "based on UCSD"),
     "battery_charge_eff_mc":      P(0.95, "-", 'researched'),
     "battery_discharge_eff_md":   P(0.95, "-", 'researched'),
@@ -98,8 +98,8 @@ PARAMS = {
     "battery_fade_per_year":      P(0, "1/yr", 'researched'), # capacity lost per year of age
     "battery_cost_year1":         P(212000, "$/module", 'tesla battery'), 
     "battery_cost_annual_change": P(0, "1/yr", 'ignored'),
-    "battery_om_per_module_yr":   P(5300, "$/module/yr", 'researched'),
-}
+    "battery_om_per_module_yr":   P(5300, "$/module/yr", 'researched'), 
+} 
 
 
 def derive_params(params, df):
