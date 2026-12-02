@@ -1,33 +1,13 @@
 """
-stress_test.py -- resilience analysis: how the designed microgrid copes with random Provincial-grid outages.
+The code below is for our resilience analysis which determines how the designed microgrid copes with random 
+grid outages that limit the model's maximum grid draw.
 
-Method (two stages):
-    1. Design comes from the base model (microgrid_model.py, representative days, min NPV cost). Its PV kW and
-       battery modules/energy in each year are read from results/yearly_results.csv and FROZEN here.
-    2. For every outage in processed/outage_events.csv a small LP dispatches PV, battery and the reduced grid
-       over the outage hours, using the REAL chronological hourly data (model_hourly.csv), not rep days.
-       Demand that cannot be met is unserved energy U, charged at VoLL ($/kWh).
+The PV and battery amounts of each year are drawn from the base model's results which is the yearly_results.csv file.
+Each outage event outputted to the outage_event.csv is then solved, with any unmet deamnd being penalized at the rate of our VoLL. 
 
-Per-outage LP (k = outage hours 0..dur-1, all variables >= 0):
-    min   sum_k  VoLL * U_k  +  c_k * G_k  -  c_max * SOC_end   (shed as little as possible, then cheapest grid;
-                                                                 energy left in the battery is worth the on-peak price)
-    s.t.  G_k + V_k + Pdis_k + U_k = D_k + Pch_k                (energy balance)
-          V_k   <= CF_k * PV_y                                  (solar available)
-          G_k   <= (1 - f) * G_max     [or (1 - f) * D_k]       (reduced grid during the outage)
-          SOC_k  = SOC_{k-1} + mc * Pch_k - Pdis_k / md,  SOC_{-1} = s0 * E_y   (battery bookkeeping)
-    s0 = share of the battery that is charged when the outage hits: either fixed (outage_params.json) or, with
-         SOC_SOURCE = "base_model", what the base model's battery holds at that hour (see starting_soc below).
-          SOC_k <= E_y,  Pch_k, Pdis_k <= pB * N_y              (battery energy / power limits)
-          U_k   <= D_k                                          (cannot shed more than the demand)
-    D_k = real-hour demand x (1+g)^(y-1); outages are spaced >= 24 h apart, so each one is solved on its own.
+The results of this resilience analysis are written out into results/stress_event_(outage amount).csv, the stress_run_(outage amount).csv,
+and the stress_summary.csv file with one row for each run and more specifically outage scenario of the resilience analysis. 
 
-Reads:   processed/parameters.json, processed/model_hourly.csv, processed/outage_events.csv,
-         processed/outage_params.json, results/yearly_results.csv (only for DESIGN = "base_model"),
-         processed/day_map.csv + results/soc_all_years.csv (only for SOC_SOURCE = "base_model")
-Writes (results/, tag = design + outage %, e.g. base_model_f50):
-    stress_events_<tag>.csv   one row per outage: demand, unserved kWh, cost, battery energy used
-    stress_runs_<tag>.csv     one row per run: outages, outage hours, unserved MWh, cost ($ and NPV $)
-    stress_summary.csv        one row per tag (re-running a tag replaces its row) -> your comparison table
 """
 import json
 from pathlib import Path
@@ -37,23 +17,18 @@ import numpy as np
 import pandas as pd
 from gurobipy import GRB
 
-# =============================================================================
-# CONFIG
-# =============================================================================
 ROOT = Path(__file__).resolve().parent
 PROC = ROOT / "processed"
 OUT = ROOT / "results"
 
-PV_SCENARIO = "cf_y3"     # use the same PV scenario as the base model run ("cf_y1" / "cf_y2" / "cf_y3")
-DESIGN = "base_model"     # "base_model": PV + battery per year from results/yearly_results.csv (run microgrid_model.py first)
-                          # "grid_only":  existing PV only, no battery (status-quo comparison)
-SOC_SOURCE = "base_model" # "base_model": battery charge when an outage hits = base model's SOC at that hour
-                          # (real day -> rep day via day_map.csv, year y, end of the previous hour)
+# ensure the scenario of PV capacity factor matches the base model run ("cf_y1" / "cf_y2" / "cf_y3")
+PV_SCENARIO = "cf_y3"  
+#run microgrid_model.py first   
+DESIGN = "base_model"     
+SOC_SOURCE = "base_model" 
 
 
-# =============================================================================
-# DATA
-# =============================================================================
+# data
 def load_inputs():
     val = lambda path: {k: v["value"] for k, v in json.load(open(path)).items()}
     prm, out = val(PROC / "parameters.json"), val(PROC / "outage_params.json")
@@ -76,7 +51,8 @@ def load_inputs():
     if SOC_SOURCE == "base_model" and DESIGN == "base_model":
         for f in (PROC / "day_map.csv", OUT / "soc_all_years.csv"):
             assert f.exists(), f"{f} not found: re-run prepare_data.py and microgrid_model.py (or set SOC_SOURCE = 'fixed')"
-        dm = pd.read_csv(PROC / "day_map.csv")["p"].to_numpy()      # dm[day] = rep day p of real day 0..364
+        # maps to rep day p of real day of outage
+        dm = pd.read_csv(PROC / "day_map.csv")["p"].to_numpy()      
         s = pd.read_csv(OUT / "soc_all_years.csv")
         s["share"] = np.where(s["E_kWh"] > 1e-6, s["SOC_kWh"] / s["E_kWh"].clip(lower=1e-6), 0.0).clip(0, 1)
         soc = dict(day_map=dm, share=s.set_index(["year", "p", "h"])["share"])
@@ -87,9 +63,10 @@ def load_inputs():
 
 
 def starting_soc(d, year, start_t):
-    """Share of the battery that is charged when an outage starts at real hour start_t of `year`.
-    Base model: SOC is stored at the END of each hour, so the charge going into hour h is SOC[p, h-1, y]
-    (hour 0 looks at hour 23 of the same rep day, matching the model's cyclic daily SOC)."""
+    #share of the battery that is charged when an outage starts at hour start_t of the year
+    #in the base model SOC is stored at the end of each hour, so the charge going into hour h is SOC[p, h-1, y]
+
+    #hour 0 references hour 23 of the same rep day
     if d["soc"] is None:
         return d["out"]["battery_soc_at_outage_start"]
     day, h = divmod(int(start_t), 24)
@@ -97,23 +74,27 @@ def starting_soc(d, year, start_t):
     return float(d["soc"]["share"].loc[(year, p, (h - 1) % 24)])
 
 
-# =============================================================================
-# ONE OUTAGE = ONE SMALL LP
-# =============================================================================
+
+# solving a single outage's LP
 def solve_event(env, D, S, c, cap, E, Pmax, soc0, mc, md, voll):
     K = range(len(D))
     m = gp.Model(env=env)
-    G = m.addVars(K, ub=list(cap), name="G")            # reduced grid connection
-    V = m.addVars(K, ub=list(S), name="V")              # solar available this hour
+    #reduced grid connection
+    G = m.addVars(K, ub=list(cap), name="G") 
+    #available solar of the hour          
+    V = m.addVars(K, ub=list(S), name="V")
+    #battery charge             
     Pch = m.addVars(K, ub=Pmax, name="Pch")
+    #battery discharge
     Pdis = m.addVars(K, ub=Pmax, name="Pdis")
     SOC = m.addVars(K, ub=E, name="SOC")
-    U = m.addVars(K, ub=list(D), name="U")              # unserved demand
+    #unserved demand
+    U = m.addVars(K, ub=list(D), name="U")              
     for k in K:
         m.addConstr(G[k] + V[k] + Pdis[k] + U[k] == D[k] + Pch[k])
         m.addConstr(SOC[k] == (soc0 if k == 0 else SOC[k - 1]) + mc * Pch[k] - Pdis[k] / md)
-    # leftover battery energy is valued at the highest TOU price, so the battery is not drained for no reason
-    # while the reduced grid still has room (does not change unserved energy, only makes the dispatch realistic)
+
+    # leftover battery energy is valued at the highest TOU price
     m.setObjective(gp.quicksum(voll * U[k] + c[k] * G[k] for k in K) - max(c) * SOC[len(D) - 1], GRB.MINIMIZE)
     m.optimize()
     assert m.Status == GRB.OPTIMAL, f"event LP status {m.Status}"
@@ -127,9 +108,8 @@ def solve_event(env, D, S, c, cap, E, Pmax, soc0, mc, md, voll):
             "battery_kWh_discharged": sum(Pdis[k].X for k in K)}
 
 
-# =============================================================================
-# STRESS TEST
-# =============================================================================
+
+# Resilience analysis stress test
 def run(d):
     prm, out, ev, des = d["prm"], d["out"], d["events"], d["design"]
     f, basis, voll = out["outage_fraction"], out["outage_basis"], out["value_of_lost_load_VoLL"]
@@ -141,7 +121,8 @@ def run(d):
     for e in ev.itertuples(index=False):
         hrs = np.arange(e.start_t, e.start_t + e.duration_h)
         y, dz = e.year, des.loc[e.year]
-        D = d["D"][hrs] * (1 + g) ** (y - 1)                       # real-hour demand, grown to year y
+        # the hour's demand, grown to year y
+        D = d["D"][hrs] * (1 + g) ** (y - 1)                       
         S = d["CF"][hrs] * dz.pv_kW
         cap = np.full(len(hrs), (1 - f) * Gmax) if basis == "gmax" else (1 - f) * D
         s0 = starting_soc(d, y, e.start_t)
@@ -167,7 +148,7 @@ def summarize(runs, d, tag):
     out = d["out"]
     n = len(runs)
     stat = lambda col: {f"{col}_mean": runs[col].mean(),
-                        f"{col}_ci95": 1.96 * runs[col].std(ddof=1) / np.sqrt(n),   # +/- on the mean
+                        f"{col}_ci95": 1.96 * runs[col].std(ddof=1) / np.sqrt(n), 
                         f"{col}_p5": runs[col].quantile(0.05), f"{col}_p95": runs[col].quantile(0.95)}
     return {"tag": tag, "design": DESIGN, "outage_fraction": out["outage_fraction"], "basis": out["outage_basis"],
             "VoLL_$/kWh": out["value_of_lost_load_VoLL"],
@@ -177,9 +158,8 @@ def summarize(runs, d, tag):
             "served_share_mean": runs["served_share"].mean(), "worst_event_MWh_max": runs["worst_event_MWh"].max()}
 
 
-# =============================================================================
-# MAIN
-# =============================================================================
+
+# Main
 def main():
     d = load_inputs()
     out, des = d["out"], d["design"]
@@ -189,6 +169,7 @@ def main():
     print(f"Outages: {len(d['events'])} events in {d['events'].run.nunique()} runs, "
           f"{out['outage_fraction']:.0%} of capacity lost ({out['outage_basis']} basis), VoLL ${out['value_of_lost_load_VoLL']}/kWh")
 
+    #solving each outage
     events, runs = run(d)
     s = summarize(runs, d, tag)
 
@@ -200,15 +181,18 @@ def main():
     summ = pd.concat([old[old["tag"] != tag], pd.DataFrame([s])], ignore_index=True)   # replace this tag's row
     summ.to_csv(summ_path, index=False)
 
+
     print(f"\nPer 25-year run ({s['n_runs']} runs):          mean     +/-95%CI        P5       P95")
     for col, unit in [("unserved_MWh", "MWh"), ("unserved_cost_$", "$"), ("unserved_cost_npv_$", "$")]:
         print(f"  {col + ' (' + unit + ')':28s} {s[col + '_mean']:>12,.0f} {s[col + '_ci95']:>10,.0f}"
               f" {s[col + '_p5']:>12,.0f} {s[col + '_p95']:>12,.0f}")
+
     print(f"  share of outage-hour demand served   {s['served_share_mean']:.1%}")
     print(f"  battery charge when outages hit      mean {events['soc_start_share'].mean():.0%}"
           f"  ({'base model SOC' if d['soc'] is not None else 'fixed'};"
           f" {(events['soc_start_share'] < 0.1).mean():.0%} of outages find it under 10%)")
     print(f"  worst single outage                  {s['worst_event_MWh_max']:,.1f} MWh unserved")
+
     by_year = events.groupby("year")["unserved_kWh"].sum() / 1e3 / s["n_runs"]
     print("\nMean unserved MWh per run, by year:", by_year.reindex(des.index, fill_value=0).round(1).to_dict())
     print(f"\nWrote stress_events_{tag}.csv, stress_runs_{tag}.csv and updated stress_summary.csv in {OUT}")
