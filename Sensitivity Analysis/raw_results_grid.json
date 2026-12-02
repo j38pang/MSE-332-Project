@@ -6855,7 +6855,7 @@
   "scenario": "cf_y3",
   "objective": "grid"
  },
- "grid_max_G_max_kW|+4000|cf_y1": {
+ "grid_max_G_max_kW|+2000|cf_y1": {
   "status": 2,
   "runtime_s": 3.1,
   "feasible": true,
@@ -7250,12 +7250,12 @@
   "sheet": "Grid Limit",
   "param": "grid_max_G_max_kW",
   "unit": "kW",
-  "level": "+4000",
+  "level": "+2000",
   "value": 24000.0,
   "scenario": "cf_y1",
   "objective": "grid"
  },
- "grid_max_G_max_kW|+4000|cf_y2": {
+ "grid_max_G_max_kW|+2000|cf_y2": {
   "status": 2,
   "runtime_s": 2.7,
   "feasible": true,
@@ -7650,12 +7650,12 @@
   "sheet": "Grid Limit",
   "param": "grid_max_G_max_kW",
   "unit": "kW",
-  "level": "+4000",
+  "level": "+2000",
   "value": 24000.0,
   "scenario": "cf_y2",
   "objective": "grid"
  },
- "grid_max_G_max_kW|+4000|cf_y3": {
+ "grid_max_G_max_kW|+2000|cf_y3": {
   "status": 2,
   "runtime_s": 3.0,
   "feasible": true,
@@ -8050,12 +8050,12 @@
   "sheet": "Grid Limit",
   "param": "grid_max_G_max_kW",
   "unit": "kW",
-  "level": "+4000",
+  "level": "+2000",
   "value": 24000.0,
   "scenario": "cf_y3",
   "objective": "grid"
  },
- "grid_max_G_max_kW|+6000|cf_y1": {
+ "grid_max_G_max_kW|+4000|cf_y1": {
   "status": 2,
   "runtime_s": 2.9,
   "feasible": true,
@@ -8450,12 +8450,12 @@
   "sheet": "Grid Limit",
   "param": "grid_max_G_max_kW",
   "unit": "kW",
-  "level": "+6000",
+  "level": "+4000",
   "value": 26000.0,
   "scenario": "cf_y1",
   "objective": "grid"
  },
- "grid_max_G_max_kW|+6000|cf_y2": {
+ "grid_max_G_max_kW|+4000|cf_y2": {
   "status": 2,
   "runtime_s": 2.4,
   "feasible": true,
@@ -8850,12 +8850,12 @@
   "sheet": "Grid Limit",
   "param": "grid_max_G_max_kW",
   "unit": "kW",
-  "level": "+6000",
+  "level": "+4000",
   "value": 26000.0,
   "scenario": "cf_y2",
   "objective": "grid"
  },
- "grid_max_G_max_kW|+6000|cf_y3": {
+ "grid_max_G_max_kW|+4000|cf_y3": {
   "status": 2,
   "runtime_s": 2.4,
   "feasible": true,
@@ -9250,7 +9250,7 @@
   "sheet": "Grid Limit",
   "param": "grid_max_G_max_kW",
   "unit": "kW",
-  "level": "+6000",
+  "level": "+4000",
   "value": 26000.0,
   "scenario": "cf_y3",
   "objective": "grid"
