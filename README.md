@@ -74,6 +74,51 @@ python stress_test.py
 | `stress_runs_<tag>.csv` | One row per 25-year run |
 | `stress_summary.csv` | One row per tag; each run adds or replaces its own row |
 
+### 5. `Sensitivity Analysis/`: one-at-a-time sensitivity analysis
+Run `prepare_data.py` first. Both scripts are run from the project root, and the objective (`cost` / `grid` / `peak`) is given on the command line (default `cost`).
+
+**5a. `run_sensitivity.py`: solve every case**
+```
+python "Sensitivity Analysis/run_sensitivity.py" cost
+python "Sensitivity Analysis/run_sensitivity.py" grid
+python "Sensitivity Analysis/run_sensitivity.py" peak
+```
+**Settings:** `CASES` (the 7 parameters and their 5 levels each, including `"Base Case"`), `SCENARIOS` (`cf_y1`, `cf_y2`, `cf_y3`). The `"Base Case"` value of each parameter must match `prepare_data.py`.
+
+**Reads:** `prepare_data.PARAMS`, `processed/model_hourly.csv`, `processed/rep_periods.csv`, `processed/rep_periods_sequential.csv`
+
+For each run, one parameter is changed and all others are reset to their base values. The model is then solved with `microgrid_model.py`, using a copy of `parameters.json` in a temporary folder, so `processed/` and `results/` are never changed. That gives 87 solves per objective (7 parameters x 4 changed levels x 3 PV scenarios, plus 3 base runs).
+
+**Outputs (`Sensitivity Analysis/`):**
+| File | Description |
+|---|---|
+| `raw_results.json` | Every cost-objective run: objective, cost Z, MIP gap, PV built, batteries bought, sites opened, and yearly results |
+| `raw_results_grid.json` | Same for `grid` |
+| `raw_results_peak.json` | Same for `peak` |
+
+Runs already in the JSON file are skipped, so an interrupted run can be restarted. Delete the JSON file first if the model or the base data changes.
+
+**5b. `build_workbook.py`: build the Excel workbook**
+```
+python "Sensitivity Analysis/build_workbook.py" cost
+python "Sensitivity Analysis/build_workbook.py" grid
+python "Sensitivity Analysis/build_workbook.py" peak
+```
+An optional second argument sets the output file name.
+
+**Reads:** `Sensitivity Analysis/raw_results[_grid|_peak].json`
+
+**Outputs (`Sensitivity Analysis/`):**
+| File | Description |
+|---|---|
+| `Sensitivity Analysis - All PV Scenarios.xlsx` | Cost objective |
+| `Sensitivity Analysis - Grid Objective.xlsx` | Grid objective |
+| `Sensitivity Analysis - Peak Objective.xlsx` | Peak objective |
+
+Each workbook has a Summary sheet (lowest and highest change per parameter and a bar chart), one sheet per parameter (objective, change vs base, batteries, PV and MIP gap for each level, with a line chart), a Run Details sheet (yearly results of every run) and a Method sheet.
+
+Every run overwrites the workbook of the same name, including edits made in Excel. Close the file in Excel before running.
+
 
 ## AI Use Statement
 Generative AI (Claude) was used to help generate code to prepare data and run the Gurobi Optimization model. All code was reviewed by the group to confirm consistency and alignment with the model in our report. 
