@@ -1,22 +1,15 @@
 """
-prepare_outages.py -- randomly generate Provincial-grid outage events for the resilience stress test.
+Generates random grid outage events for the resiliance analysis stress test. First this file reads
+processed/model_hourly.csv to connect an outage with a date, then processed/paramters.json is read
+for the horison length. Running the file outputs processed/outage_events.csv which records one row 
+per outage, and processed/outage_params.json.
 
-Each "run" is one possible 25-year future:
-    number of outages in the run  ~ uniform integer between N_OUTAGES_RANGE (25-50, whole horizon)
-    year of each outage           ~ uniform integer 1..25
-    start hour within that year   ~ uniform over the 8760 real (chronological) hours of model_hourly.csv
-    duration of each outage       ~ uniform integer between DURATION_RANGE_H (4-8 hours)
+Each run of the simulation is one possible 25-year future with the number of outages in the run
+uniformly distributed between N_OUTAGES_RANGE (25-50). The duration of each outage is uniformly 
+distributed between DURATION_RANGE_H (4-8 hours).
+
 During an outage the grid connection delivers only (1 - OUTAGE_FRACTION) of its normal capacity.
 
-Reads (processed/):
-    model_hourly.csv       8760 real hours, Jan 1 -> Dec 31 (used to label each outage with its date)
-    parameters.json        horizon length
-Writes (processed/):
-    outage_events.csv      one row per outage: run, event, year, start_t, month, day, start_hour, duration_h
-    outage_params.json     outage settings as {value, unit, source} for stress_test.py
-
-The random timings do NOT depend on OUTAGE_FRACTION: with the same SEED, a 50% and a 75% file contain the
-exact same outages, so any difference in results is caused by the outage size and not by luck of the draw.
 """
 import json
 from pathlib import Path
@@ -24,25 +17,23 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# =============================================================================
-# CONFIG  (change these by hand, then re-run this file before stress_test.py)
-# =============================================================================
 ROOT = Path(__file__).resolve().parent
 OUT_DIR = ROOT / "processed"
 
-OUTAGE_FRACTION = 0.5          # share of grid capacity LOST during an outage: 0, 0.5, 0.75 ...
-OUTAGE_BASIS = "gmax"          # "gmax":   grid limited to (1 - fraction) x G_max during the outage
-N_RUNS = 200                   # number of random 25-year futures (Monte Carlo runs)
-N_OUTAGES_RANGE = (25, 50)     # outages per run over the whole horizon (inclusive, uniform)
-DURATION_RANGE_H = (4, 8)      # hours per outage (inclusive, uniform)
-MIN_GAP_H = 24                 # at least this many normal hours between two outages, so each event is independent
-SEED = 332                     # fixed seed = reproducible outages; change it for a fresh set
+# below are the settings for each scenario, edit the necessary parameters before running
+
+OUTAGE_FRACTION = 0.5   # share of grid capacity LOST during an outage (0.25, 0.5, 0.75, 1)
+OUTAGE_BASIS = "gmax"   # the grid is limited to (1 - fraction) x G_max (grid limit) during the outage
+N_RUNS = 200     # number of random 25-year futures to be generated for the simulation
+N_OUTAGES_RANGE = (25, 50)   # outages per run over the whole horizon (uniform distributed)
+DURATION_RANGE_H = (4, 8)    # hours per outage (uniform distributed)
+MIN_GAP_H = 24   # to keep events independent
+SEED = 332   # fixed seed
 HOURS_PER_YEAR = 8760
 
 
-# =============================================================================
-# PARAMETERS
-# =============================================================================
+
+# Parameters
 def P(value, unit, source="PLACEHOLDER"):
     return {"value": value, "unit": unit, "source": source}
 
@@ -50,34 +41,28 @@ def P(value, unit, source="PLACEHOLDER"):
 PARAMS = {
     "outage_fraction":         P(OUTAGE_FRACTION, "share of grid capacity lost", "scenario setting (manual)"),
     "outage_basis":            P(OUTAGE_BASIS, "-", "scenario setting (manual)"),
-    "value_of_lost_load_VoLL": P(25.0, "$/kWh",
-                                 "Sullivan, Schellenberg & Blundell (2015), LBNL/Nexant, Medium & Large C&I, "
-                                 "4-hr outage US$12.1/kWh (2013$) x ~1.4 inflation x ~1.38 USD->CAD, rounded"),
-    "battery_soc_at_outage_start": P(0.5, "share of usable battery energy",
-                                     "assumption: outages are unplanned, battery is mid-cycle when one hits"),
+    "value_of_lost_load_VoLL": P(25.0, "$/kWh"), # value from cited source, see in report
     "n_runs":                  P(N_RUNS, "runs", "model decision"),
     "n_outages_range":         P(list(N_OUTAGES_RANGE), "outages per 25-yr run", "project scenario"),
     "duration_range_h":        P(list(DURATION_RANGE_H), "hours", "project scenario"),
     "min_gap_h":               P(MIN_GAP_H, "hours", "model decision"),
-    "seed":                    P(SEED, "-", "model decision"),
+    "seed":                    P(SEED, "-", "model decision"), 
 }
 
-
-# =============================================================================
-# RANDOM OUTAGES
-# =============================================================================
+# Random Outage
 def sample_run(rng, horizon):
-    """One 25-year future: a list of (year, start_t, duration) with no overlaps and no event crossing a year end."""
     n = int(rng.integers(N_OUTAGES_RANGE[0], N_OUTAGES_RANGE[1] + 1))
-    events, taken = [], []                      # taken = (global start, global end) of accepted events
+    events, taken = [], []                  
     while len(events) < n:
         year = int(rng.integers(1, horizon + 1))
         dur = int(rng.integers(DURATION_RANGE_H[0], DURATION_RANGE_H[1] + 1))
-        start = int(rng.integers(0, HOURS_PER_YEAR - dur + 1))      # whole event stays inside the year
-        g0 = (year - 1) * HOURS_PER_YEAR + start                   # hour index over the full horizon
+        # ensures that any outage events don't fall between one year and the next
+        start = int(rng.integers(0, HOURS_PER_YEAR - dur + 1))      
+        g0 = (year - 1) * HOURS_PER_YEAR + start  
         g1 = g0 + dur
+        # preventing outages from being too close together 
         if any(g0 < e1 + MIN_GAP_H and s0 < g1 + MIN_GAP_H for s0, e1 in taken):
-            continue                                               # too close to another outage, redraw
+            continue                                              
         taken.append((g0, g1))
         events.append((year, start, dur))
     return sorted(events)
@@ -106,17 +91,19 @@ def check(ev, horizon):
     print("share of outages by month:", (ev.month.value_counts(normalize=True).sort_index() * 100).round(1).to_dict())
 
 
-# =============================================================================
-# MAIN
-# =============================================================================
+
+# Main
 def main():
     assert 0 <= OUTAGE_FRACTION <= 1 and OUTAGE_BASIS in ("gmax", "demand")
+    #reading horizon length from parameters.json
     with open(OUT_DIR / "parameters.json") as f:
         horizon = int(json.load(f)["horizon_years"]["value"])
     hourly = pd.read_csv(OUT_DIR / "model_hourly.csv", parse_dates=["timestamp"])
     assert len(hourly) == HOURS_PER_YEAR, "model_hourly.csv should have 8760 rows (run prepare_data.py first)"
 
+    #generating the outages
     ev = build_events(horizon, hourly)
+    #saving the results and writing it to the files below
     ev.to_csv(OUT_DIR / "outage_events.csv", index=False)
     with open(OUT_DIR / "outage_params.json", "w") as f:
         json.dump(PARAMS, f, indent=2)
